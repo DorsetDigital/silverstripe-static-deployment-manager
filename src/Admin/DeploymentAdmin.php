@@ -106,7 +106,6 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         }
         $formFields = FieldList::create(
             LiteralField::create('PollingMarker', '<span class="deployment-poll-marker" data-url="' . htmlspecialchars($this->Link('queueState'), ENT_QUOTES, 'UTF-8') . '"></span>'),
-            LiteralField::create('DeploymentHelp', '<p>Deploy queues a build. Build now submits eligible requests immediately; the provider controls execution.</p>'),
             $pending,
             $history
         );
