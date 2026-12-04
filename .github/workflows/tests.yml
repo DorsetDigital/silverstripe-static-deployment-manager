@@ -12,13 +12,36 @@ jobs:
     strategy:
       matrix:
         php: ['8.3', '8.4', '8.5']
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: deployment_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      SS_DATABASE_CLASS: MySQLDatabase
+      SS_DATABASE_SERVER: 127.0.0.1
+      SS_DATABASE_PORT: 3306
+      SS_DATABASE_USERNAME: root
+      SS_DATABASE_PASSWORD: root
+      SS_DATABASE_NAME: deployment_test
+      SS_ENVIRONMENT_TYPE: dev
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+          extensions: mysqli
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
       - run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
-      - run: vendor/bin/phpunit --bootstrap vendor/autoload.php tests
+      - run: vendor/bin/phpunit --bootstrap vendor/silverstripe/framework/tests/bootstrap.php tests
