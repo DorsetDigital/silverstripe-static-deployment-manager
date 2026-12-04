@@ -84,7 +84,8 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         $pending->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
                 'EligibleAtDisplay' => 'Scheduled for',
-                'RequestedBy.Name' => 'Requested by',
+                'TriggerDisplay' => 'Trigger',
+                'RequesterDisplay' => 'Requested by',
             ]);
         $history = GridField::create(
             'DeploymentHistory',
@@ -95,9 +96,22 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         $history->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
                 'Created' => 'Submitted',
+                'TriggerDisplay' => 'Trigger',
+                'RequesterDisplay' => 'Requested by',
                 'Status' => 'Status',
                 'Message' => 'Message',
             ]);
+        $history->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
+            ->setFieldFormatting(['Status' => static function ($value) {
+                $colour = match ($value) {
+                    'Succeeded' => 'success',
+                    'Failed' => 'danger',
+                    'Queued', 'Unknown' => 'warning',
+                    'Dispatching', 'Accepted', 'Running' => 'info',
+                    default => 'secondary',
+                };
+                return '<span class="badge bg-' . $colour . '">' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</span>';
+            }]);
         $pending->getConfig()->removeComponentsByType(GridFieldFilterHeader::class);
         $history->getConfig()->removeComponentsByType(GridFieldFilterHeader::class);
         if ($configured && $this->canManage()) {
@@ -140,7 +154,7 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
 
     public function doDeploy(array $data, Form $form): HTTPResponse
     {
-        return $this->perform($form, fn() => $this->manager()->deploy(), 'Deployment queued.');
+        return $this->perform($form, fn() => $this->manager()->deployManually(), 'Deployment queued.');
     }
 
     public function doSchedule(array $data, Form $form): HTTPResponse
@@ -153,7 +167,7 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
             if ($when->getTimestamp() <= time()) {
                 throw new \InvalidArgumentException('Choose a future deployment time.');
             }
-            $this->manager()->schedule($when, 'manual:' . bin2hex(random_bytes(16)));
+            $this->manager()->schedule($when, 'manual:' . bin2hex(random_bytes(16)), '', true);
         }, 'Deployment scheduled.');
     }
 
