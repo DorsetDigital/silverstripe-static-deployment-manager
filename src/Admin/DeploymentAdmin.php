@@ -25,10 +25,36 @@ class DeploymentAdmin extends LeftAndMain
     private static string $url_segment = 'deployments';
     private static string $menu_title = 'Deployments';
     private static string $menu_icon_class = 'font-icon-rocket';
-    private static array $allowed_actions = ['EditForm'];
+    private static array $allowed_actions = ['EditForm', 'queueState'];
+
+    public function queueState(): HTTPResponse
+    {
+        if (!$this->canView()) {
+            return $this->httpError(403);
+        }
+        $pending = DeploymentRequest::get()->filter('State', 'Pending');
+        $active = Deployment::get()->filter('Status', ['Dispatching', 'Accepted', 'Queued', 'Running']);
+        $queueHash = hash_init('sha256');
+        foreach ($pending as $request) {
+            hash_update($queueHash, json_encode([$request->ID, $request->EligibleAt, $request->SourceKey, $request->Target]));
+        }
+        $historyHash = hash_init('sha256');
+        foreach (Deployment::get() as $deployment) {
+            hash_update($historyHash, json_encode([$deployment->ID, $deployment->Status, $deployment->Message, $deployment->LastCheckedAt]));
+        }
+        $response = HTTPResponse::create(json_encode([
+            'pending' => hash_final($queueHash),
+            'history' => hash_final($historyHash),
+            'active' => $pending->exists() || $active->exists(),
+        ]));
+        $response->addHeader('Content-Type', 'application/json');
+        $response->addHeader('Cache-Control', 'no-store');
+        return $response;
+    }
 
     public function getEditForm($id = null, $fields = null): Form
     {
+        \\SilverStripe\\View\\Requirements::javascript('dorsetdigital/silverstripe-static-deployment-manager:client/poll.js');
         $configured = (string) DeploymentManager::config()->get('provider') !== '';
         $pending = GridField::create(
             'PendingRequests',
@@ -39,7 +65,7 @@ class DeploymentAdmin extends LeftAndMain
         $pending->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
                 'Created' => 'Requested',
-                'EligibleAt' => 'Eligible at (Unix timestamp)',
+                'EligibleAtDisplay' => 'Eligible at',
                 'SourceKey' => 'Source',
                 'Target' => 'Target',
             ]);
@@ -57,6 +83,7 @@ class DeploymentAdmin extends LeftAndMain
                 'Message' => 'Message',
             ]);
         $formFields = FieldList::create(
+            LiteralField::create('PollingMarker', '<span class="deployment-poll-marker" data-url="' . htmlspecialchars($this->Link('queueState'), ENT_QUOTES, 'UTF-8') . '"></span>'),
             HeaderField::create('DeploymentHeading', 'Deployments'),
             LiteralField::create('DeploymentHelp', '<p>Deploy queues a build. Build now submits eligible requests immediately; the provider controls execution.</p>'),
             DatetimeField::create('ScheduledFor', 'Schedule for'),
