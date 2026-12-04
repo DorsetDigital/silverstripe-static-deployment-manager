@@ -62,16 +62,33 @@
             }
         });
     });
-    function chooseDate(callback) {
-        const dialog = document.createElement('dialog');
-        dialog.innerHTML = '<form method="dialog"><h3>Schedule deployment</h3><label>Choose date and time <input type="datetime-local" required></label><div class="mt-3"><button class="btn btn-secondary" value="cancel" formnovalidate>Cancel</button> <button class="btn btn-primary" value="schedule">Schedule</button></div></form>';
-        document.body.appendChild(dialog);
-        dialog.addEventListener('close', function () {
-            const value = dialog.querySelector('input').value;
-            if (dialog.returnValue === 'schedule' && value) callback(value);
-            dialog.remove();
+    function chooseDate(callback, title, actionLabel) {
+        const dialog = $('<div class="deployment-date-dialog"/>').appendTo('body');
+        const form = $('<form/>').appendTo(dialog);
+        const field = $('<div class="form-group"/>').appendTo(form);
+        $('<label for="deployment-date-input">Deployment date and time</label>').appendTo(field);
+        const input = $('<input id="deployment-date-input" type="datetime-local" class="form-control" required/>').appendTo(field);
+        let selected = null;
+        form.on('submit', function (event) {
+            event.preventDefault();
+            if (!form[0].reportValidity()) return;
+            selected = input.val();
+            dialog.dialog('close');
         });
-        dialog.showModal();
+        dialog.dialog({
+            title: title,
+            modal: true,
+            resizable: false,
+            width: Math.min(480, window.innerWidth - 32),
+            buttons: [
+                { text: 'Cancel', class: 'btn btn-outline-secondary', click: function () { dialog.dialog('close'); } },
+                { text: actionLabel, class: 'btn btn-primary', click: function () { form[0].requestSubmit(); } }
+            ],
+            close: function () {
+                dialog.dialog('destroy').remove();
+                if (selected) callback(selected);
+            }
+        });
     }
     document.addEventListener('click', function (event) {
         const button = event.target.closest('.deployment-row-action, .deployment-schedule');
@@ -102,7 +119,9 @@
         }
         if (action.startsWith('doCancel') && !window.confirm('Cancel this deployment?')) return;
         if (action === 'doSchedule' || action === 'doReschedule') {
-            chooseDate(value => { set('ScheduledFor', value); submit(); });
+            chooseDate(value => { set('ScheduledFor', value); submit(); },
+                action === 'doReschedule' ? 'Reschedule deployment' : 'Schedule deployment',
+                action === 'doReschedule' ? 'Reschedule' : 'Schedule');
         } else submit();
     }, true);
     document.addEventListener('visibilitychange', function () {
