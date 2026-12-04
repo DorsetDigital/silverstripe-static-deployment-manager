@@ -20,6 +20,7 @@ class DeploymentRequest extends DataObject
     ];
     private static array $has_one = [
         'Deployment' => Deployment::class,
+        'RetryOf' => Deployment::class,
         'RequestedBy' => Member::class,
     ];
     private static array $indexes = [
