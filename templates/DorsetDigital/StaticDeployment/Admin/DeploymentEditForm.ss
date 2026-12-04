@@ -10,6 +10,7 @@
         <h2>Deploy your website</h2>
         <p>Publish your latest CMS changes to the live website.</p>
         <div class="btn-toolbar gap-2 mb-3"><% loop $Actions %>$FieldHolder<% end_loop %></div>
+        <p>Deploy queues a build. Build now submits eligible requests immediately; the provider controls execution.</p>
         <hr class="my-4">
     <% end_if %>
     <fieldset><% loop $Fields %>$FieldHolder<% end_loop %></fieldset>
