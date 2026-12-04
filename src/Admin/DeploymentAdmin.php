@@ -90,7 +90,7 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
             ]);
         $history = GridField::create(
             'DeploymentHistory',
-            'Deployments',
+            'Site builds',
             Deployment::get(),
             GridFieldConfig_Base::create()
         );
