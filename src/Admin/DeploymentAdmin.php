@@ -225,6 +225,9 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         } catch (\Throwable $e) {
             $form->sessionMessage('Deployment action failed. Check the deployment configuration and logs.', 'bad');
         }
+        if ($this->getRequest()->isAjax()) {
+            return $this->getResponseNegotiator()->respond($this->getRequest());
+        }
         return $this->redirect($this->Link());
     }
 }
