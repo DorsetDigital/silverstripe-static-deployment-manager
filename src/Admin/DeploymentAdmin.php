@@ -16,6 +16,9 @@ use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\GridField\GridField;
 use SilverStripe\Forms\GridField\GridFieldConfig_Base;
 use SilverStripe\Forms\LiteralField;
+use SilverStripe\Forms\HiddenField;
+use SilverStripe\Forms\GridField\GridFieldFilterHeader;
+use DorsetDigital\StaticDeployment\Admin\DeploymentRowActions;
 use SilverStripe\Forms\DatetimeField;
 
 class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\PermissionProvider
@@ -80,11 +83,8 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         );
         $pending->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
-                'ID' => 'ID',
-                'Created' => 'Requested',
-                'EligibleAtDisplay' => 'Eligible at',
-                'SourceKey' => 'Source',
-                'Target' => 'Target',
+                'EligibleAtDisplay' => 'Scheduled for',
+                'RequestedBy.Name' => 'Requested by',
             ]);
         $history = GridField::create(
             'DeploymentHistory',
@@ -94,43 +94,47 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         );
         $history->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
-                'ID' => 'ID',
                 'Created' => 'Submitted',
-                'Target' => 'Target',
                 'Status' => 'Status',
                 'Message' => 'Message',
             ]);
+        $pending->getConfig()->removeComponentsByType(GridFieldFilterHeader::class);
+        $history->getConfig()->removeComponentsByType(GridFieldFilterHeader::class);
+        if ($configured && $this->canManage()) {
+            $pending->getConfig()->addComponent(new DeploymentRowActions());
+            $history->getConfig()->addComponent(new DeploymentRowActions());
+        }
         $formFields = FieldList::create(
             LiteralField::create('PollingMarker', '<span class="deployment-poll-marker" data-url="' . htmlspecialchars($this->Link('queueState'), ENT_QUOTES, 'UTF-8') . '"></span>'),
             LiteralField::create('DeploymentHelp', '<p>Deploy queues a build. Build now submits eligible requests immediately; the provider controls execution.</p>'),
-            DatetimeField::create('ScheduledFor', 'Schedule for'),
             $pending,
             $history
         );
         $actions = FieldList::create();
         if ($configured && $this->canManage()) {
-            $actions->push(FormAction::create('doDeploy', 'Deploy')->addExtraClass('btn-primary'));
-            $actions->push(FormAction::create('doSchedule', 'Schedule deployment'));
+            $actions->push(FormAction::create('doDeploy', 'Deploy website')->addExtraClass('btn btn-primary'));
+            $actions->push(FormAction::create('doSchedule', 'Schedule deployment')->addExtraClass('btn btn-secondary deployment-schedule'));
             if ($this->canBuildNow()) {
-                $actions->push(FormAction::create('doBuildNow', 'Build now'));
+                $actions->push(FormAction::create('doBuildNow', 'Build now')->addExtraClass('btn btn-secondary'));
             }
         } elseif (!$configured) {
-            $formFields->insertBefore('ScheduledFor', LiteralField::create(
+            $formFields->insertBefore('PendingRequests', LiteralField::create(
                 'MissingProvider', '<p class="alert alert-warning">No deployment provider configured.</p>'
             ));
         }
-        if ($this->canManage()) {
-            $formFields->push(\SilverStripe\Forms\NumericField::create('RequestID', 'Pending request ID'));
-            $formFields->push(\SilverStripe\Forms\NumericField::create('DeploymentID', 'Deployment ID'));
-            $formFields->push(\SilverStripe\Forms\CheckboxField::create('ConfirmUnknown', 'Confirm retry of an unknown submission (may duplicate a build)'));
-            $actions->push(FormAction::create('doCancelRequest', 'Cancel pending request'));
-            $actions->push(FormAction::create('doReschedule', 'Reschedule pending request'));
-            $actions->push(FormAction::create('doCancelDeployment', 'Cancel remote deployment'));
-            $actions->push(FormAction::create('doRetry', 'Retry deployment'));
+        if ($configured && $this->canManage()) {
+            $formFields->push(HiddenField::create('RequestID'));
+            $formFields->push(HiddenField::create('DeploymentID'));
+            $formFields->push(HiddenField::create('ConfirmUnknown'));
+            $formFields->push(HiddenField::create('ScheduledFor'));
+            $actions->push(FormAction::create('doCancelRequest', 'Cancel pending request')->addExtraClass('d-none deployment-internal-action'));
+            $actions->push(FormAction::create('doReschedule', 'Reschedule pending request')->addExtraClass('d-none deployment-internal-action'));
+            $actions->push(FormAction::create('doCancelDeployment', 'Cancel remote deployment')->addExtraClass('d-none deployment-internal-action'));
+            $actions->push(FormAction::create('doRetry', 'Retry deployment')->addExtraClass('d-none deployment-internal-action'));
         }
         $form = Form::create($this, 'EditForm', $formFields, $actions)->setHTMLID('Form_EditForm');
         $form->addExtraClass('cms-edit-form center fill-height');
-        $form->setTemplate($this->getTemplatesWithSuffix('_EditForm'));
+        $form->setTemplate('DorsetDigital/StaticDeployment/Admin/DeploymentEditForm');
         $form->setAttribute('data-pjax-fragment', 'CurrentForm');
         return $form;
     }
