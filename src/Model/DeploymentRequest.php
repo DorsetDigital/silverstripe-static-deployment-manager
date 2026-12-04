@@ -26,5 +26,10 @@ class DeploymentRequest extends DataObject
     private static array $indexes = [
         'QueueLookup' => ['columns' => ['State', 'EligibleAt']],
     ];
+    public function getEligibleAtDisplay(): string
+    {
+        return date('Y-m-d H:i:s T', (int) $this->EligibleAt);
+    }
+
     private static string $default_sort = 'EligibleAt ASC, ID ASC';
 }
