@@ -82,7 +82,7 @@
             width: Math.min(480, window.innerWidth - 32),
             buttons: [
                 { text: 'Cancel', class: 'btn btn-outline-secondary', click: function () { dialog.dialog('close'); } },
-                { text: actionLabel, class: 'btn btn-primary', click: function () { form[0].requestSubmit(); } }
+                { text: actionLabel, class: 'btn btn-primary text-white', click: function () { form[0].requestSubmit(); } }
             ],
             close: function () {
                 dialog.dialog('destroy').remove();
@@ -106,7 +106,7 @@
             width: Math.min(480, window.innerWidth - 32),
             buttons: [
                 { text: 'Cancel', class: 'btn btn-outline-secondary', click: function () { dialog.dialog('close'); } },
-                { text: 'Build now', class: 'btn btn-primary', click: function () {
+                { text: 'Build now', class: 'btn btn-primary text-white', click: function () {
                     confirmed = true;
                     dialog.dialog('close');
                 } }
