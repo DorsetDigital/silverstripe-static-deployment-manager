@@ -20,5 +20,11 @@
         "psr-4": {
             "DorsetDigital\\StaticDeployment\\Tests\\": "tests/"
         }
+    },
+    "config": {
+        "allow-plugins": {
+            "composer/installers": true,
+            "silverstripe/vendor-plugin": true
+        }
     }
 }
