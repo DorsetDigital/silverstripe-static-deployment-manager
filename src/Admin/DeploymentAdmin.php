@@ -18,7 +18,6 @@ use SilverStripe\Forms\GridField\GridFieldConfig_Base;
 use SilverStripe\Forms\HeaderField;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\Forms\DatetimeField;
-use SilverStripe\Forms\RequiredFields;
 
 class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\PermissionProvider
 {
@@ -131,7 +130,7 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
             $actions->push(FormAction::create('doCancelDeployment', 'Cancel remote deployment'));
             $actions->push(FormAction::create('doRetry', 'Retry deployment'));
         }
-        $form = Form::create($this, 'EditForm', $formFields, $actions, RequiredFields::create());
+        $form = Form::create($this, 'EditForm', $formFields, $actions);
         $form->addExtraClass('cms-edit-form center fill-height');
         $form->setTemplate('SilverStripe\\Admin\\LeftAndMain_EditForm');
         return $form;
