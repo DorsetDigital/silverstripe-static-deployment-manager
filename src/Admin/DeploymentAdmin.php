@@ -113,9 +113,9 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         $actions = FieldList::create();
         if ($configured && $this->canManage()) {
             $actions->push(FormAction::create('doDeploy', 'Deploy website')->addExtraClass('btn btn-primary'));
-            $actions->push(FormAction::create('doSchedule', 'Schedule deployment')->addExtraClass('btn btn-secondary deployment-schedule'));
+            $actions->push(FormAction::create('doSchedule', 'Schedule deployment')->addExtraClass('btn btn-info deployment-schedule'));
             if ($this->canBuildNow()) {
-                $actions->push(FormAction::create('doBuildNow', 'Build now')->addExtraClass('btn btn-secondary'));
+                $actions->push(FormAction::create('doBuildNow', 'Build now')->addExtraClass('btn btn-outline-secondary'));
             }
         } elseif (!$configured) {
             $formFields->insertBefore('PendingRequests', LiteralField::create(
