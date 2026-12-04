@@ -9,7 +9,8 @@
     <% if $Actions %>
         <h2>Deploy your website</h2>
         <p>Publish your latest CMS changes to the live website.</p>
-        <div class="btn-toolbar mb-4"><% loop $Actions %>$FieldHolder<% end_loop %></div>
+        <div class="btn-toolbar gap-2 mb-3"><% loop $Actions %>$FieldHolder<% end_loop %></div>
+        <hr class="my-4">
     <% end_if %>
     <fieldset><% loop $Fields %>$FieldHolder<% end_loop %></fieldset>
 </div>
