@@ -20,12 +20,30 @@ use SilverStripe\Forms\LiteralField;
 use SilverStripe\Forms\DatetimeField;
 use SilverStripe\Forms\RequiredFields;
 
-class DeploymentAdmin extends LeftAndMain
+class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\PermissionProvider
 {
     private static string $url_segment = 'deployments';
     private static string $menu_title = 'Deployments';
     private static string $menu_icon_class = 'font-icon-rocket';
     private static array $allowed_actions = ['EditForm', 'queueState'];
+
+    public function providePermissions(): array
+    {
+        return [
+            'STATIC_DEPLOYMENT_MANAGE' => 'Manage static deployments',
+            'STATIC_DEPLOYMENT_IMMEDIATE' => 'Submit immediate static deployments',
+        ];
+    }
+
+    private function canManage(): bool
+    {
+        return $this->canView() && (bool) \SilverStripe\Security\Permission::check('STATIC_DEPLOYMENT_MANAGE');
+    }
+
+    private function canBuildNow(): bool
+    {
+        return $this->canManage() && (bool) \SilverStripe\Security\Permission::check('STATIC_DEPLOYMENT_IMMEDIATE');
+    }
 
     public function queueState(): HTTPResponse
     {
@@ -64,6 +82,7 @@ class DeploymentAdmin extends LeftAndMain
         );
         $pending->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
+                'ID' => 'ID',
                 'Created' => 'Requested',
                 'EligibleAtDisplay' => 'Eligible at',
                 'SourceKey' => 'Source',
@@ -77,6 +96,7 @@ class DeploymentAdmin extends LeftAndMain
         );
         $history->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
+                'ID' => 'ID',
                 'Created' => 'Submitted',
                 'Target' => 'Target',
                 'Status' => 'Status',
@@ -91,14 +111,25 @@ class DeploymentAdmin extends LeftAndMain
             $history
         );
         $actions = FieldList::create();
-        if ($configured) {
+        if ($configured && $this->canManage()) {
             $actions->push(FormAction::create('doDeploy', 'Deploy')->addExtraClass('btn-primary'));
             $actions->push(FormAction::create('doSchedule', 'Schedule deployment'));
-            $actions->push(FormAction::create('doBuildNow', 'Build now'));
-        } else {
+            if ($this->canBuildNow()) {
+                $actions->push(FormAction::create('doBuildNow', 'Build now'));
+            }
+        } elseif (!$configured) {
             $formFields->insertBefore('ScheduledFor', LiteralField::create(
                 'MissingProvider', '<p class="alert alert-warning">No deployment provider configured.</p>'
             ));
+        }
+        if ($this->canManage()) {
+            $formFields->push(\SilverStripe\Forms\NumericField::create('RequestID', 'Pending request ID'));
+            $formFields->push(\SilverStripe\Forms\NumericField::create('DeploymentID', 'Deployment ID'));
+            $formFields->push(\SilverStripe\Forms\CheckboxField::create('ConfirmUnknown', 'Confirm retry of an unknown submission (may duplicate a build)'));
+            $actions->push(FormAction::create('doCancelRequest', 'Cancel pending request'));
+            $actions->push(FormAction::create('doReschedule', 'Reschedule pending request'));
+            $actions->push(FormAction::create('doCancelDeployment', 'Cancel remote deployment'));
+            $actions->push(FormAction::create('doRetry', 'Retry deployment'));
         }
         $form = Form::create($this, 'EditForm', $formFields, $actions, RequiredFields::create());
         $form->addExtraClass('cms-edit-form center fill-height');
@@ -127,7 +158,52 @@ class DeploymentAdmin extends LeftAndMain
 
     public function doBuildNow(array $data, Form $form): HTTPResponse
     {
-        return $this->perform($form, fn() => $this->manager()->buildNow(), 'Immediate deployment requested.');
+        if (!$this->canBuildNow()) {
+            return $this->httpError(403);
+        }
+        return $this->perform($form, function (): void {
+            if (!$this->manager()->buildNow()) {
+                throw new \InvalidArgumentException('No deployment submitted; check the pending queue.');
+            }
+        }, 'Immediate deployment requested.');
+    }
+
+    public function doCancelRequest(array $data, Form $form): HTTPResponse
+    {
+        return $this->perform($form, function () use ($data): void {
+            if (!$this->manager()->cancelRequest((int) ($data['RequestID'] ?? 0))) {
+                throw new \InvalidArgumentException('Request is no longer pending.');
+            }
+        }, 'Pending request cancelled.');
+    }
+
+    public function doReschedule(array $data, Form $form): HTTPResponse
+    {
+        return $this->perform($form, function () use ($data): void {
+            if (empty($data['ScheduledFor'])) {
+                throw new \InvalidArgumentException('Choose a future deployment time.');
+            }
+            $when = new \DateTimeImmutable($data['ScheduledFor']);
+            if ($when->getTimestamp() <= time() || !$this->manager()->reschedule((int) ($data['RequestID'] ?? 0), $when)) {
+                throw new \InvalidArgumentException('Choose a future time and a pending scheduled request.');
+            }
+        }, 'Request rescheduled.');
+    }
+
+    public function doCancelDeployment(array $data, Form $form): HTTPResponse
+    {
+        return $this->perform($form, function () use ($data): void {
+            if (!$this->manager()->cancelDeployment((int) ($data['DeploymentID'] ?? 0))) {
+                throw new \InvalidArgumentException('Remote cancellation unavailable.');
+            }
+        }, 'Cancellation request processed.');
+    }
+
+    public function doRetry(array $data, Form $form): HTTPResponse
+    {
+        return $this->perform($form, function () use ($data): void {
+            $this->manager()->retryDeployment((int) ($data['DeploymentID'] ?? 0), !empty($data['ConfirmUnknown']));
+        }, 'Retry queued.');
     }
 
     private function manager(): DeploymentManager
@@ -137,7 +213,7 @@ class DeploymentAdmin extends LeftAndMain
 
     private function perform(Form $form, callable $action, string $message): HTTPResponse
     {
-        if (!$this->canView()) {
+        if (!$this->canManage()) {
             return $this->httpError(403);
         }
         try {
