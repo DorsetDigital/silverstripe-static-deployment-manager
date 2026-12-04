@@ -63,6 +63,91 @@ class DeploymentManagerTest extends SapphireTest
         self::assertSame('Accepted', $request->Deployment()->Status);
     }
 
+    public function testStatusRefreshAndCancellation(): void
+    {
+        $manager = new DeploymentManager();
+        $first = $manager->buildNow();
+        self::assertNotNull($first);
+        self::assertTrue($manager->refreshStatus((int) $first->ID));
+        self::assertSame('Succeeded', Deployment::get()->byID($first->ID)->Status);
+        self::assertFalse($manager->cancelDeployment((int) $first->ID));
+
+        $second = $manager->buildNow();
+        self::assertNotNull($second);
+        self::assertTrue($manager->cancelDeployment((int) $second->ID));
+        self::assertSame('Cancelled', Deployment::get()->byID($second->ID)->Status);
+        self::assertFalse($manager->refreshStatus((int) $second->ID));
+    }
+
+    public function testUnsupportedCapabilities(): void
+    {
+        $provider = new TestBuildProvider();
+        $provider->supportsOperations = false;
+        Injector::inst()->registerService($provider, TestBuildProvider::class);
+        $manager = new DeploymentManager();
+        $deployment = $manager->buildNow();
+        self::assertNotNull($deployment);
+        self::assertFalse($manager->refreshStatus((int) $deployment->ID));
+        self::assertFalse($manager->cancelDeployment((int) $deployment->ID));
+        self::assertSame('Accepted', Deployment::get()->byID($deployment->ID)->Status);
+        self::assertSame(0, $provider->remoteOperations);
+    }
+
+    public function testInterruptedSubmissionRecovery(): void
+    {
+        DeploymentManager::config()->set('submission_timeout', 900);
+        $old = Deployment::create([
+            'Status' => 'Dispatching',
+            'SubmittedAt' => time() - 1000,
+            'IdempotencyKey' => bin2hex(random_bytes(32)),
+        ]);
+        $old->write();
+        $recent = Deployment::create([
+            'Status' => 'Dispatching',
+            'SubmittedAt' => time(),
+            'IdempotencyKey' => bin2hex(random_bytes(32)),
+        ]);
+        $recent->write();
+        (new DeploymentManager())->recoverInterruptedSubmissions();
+        self::assertSame('Unknown', Deployment::get()->byID($old->ID)->Status);
+        self::assertSame('Dispatching', Deployment::get()->byID($recent->ID)->Status);
+        self::assertSame(2, Deployment::get()->count());
+    }
+
+    public function testConsolidationAndFutureRequests(): void
+    {
+        $manager = new DeploymentManager();
+        DeploymentManager::config()->set('consolidation_window', 300);
+        $first = $manager->deploy();
+        $second = $manager->deploy();
+        $future = $manager->schedule(new DateTimeImmutable('+1 hour'), 'blogpost:456');
+        $manager->processQueue();
+        self::assertSame(0, Deployment::get()->count());
+
+        $due = $manager->schedule(new DateTimeImmutable('-1 minute'), 'blogpost:123');
+        $manager->processQueue();
+        self::assertSame(1, Deployment::get()->count());
+        foreach ([$first, $second, $due] as $request) {
+            self::assertSame('Claimed', DeploymentRequest::get()->byID($request->ID)->State);
+        }
+        self::assertSame('Pending', DeploymentRequest::get()->byID($future->ID)->State);
+        $manager->processQueue();
+        self::assertSame(1, Deployment::get()->count());
+    }
+
+    public function testBuildNowLeavesFutureRequestsUntouched(): void
+    {
+        DeploymentManager::config()->set('consolidation_window', 300);
+        $manager = new DeploymentManager();
+        $pending = $manager->deploy();
+        $future = $manager->schedule(new DateTimeImmutable('+1 hour'), 'blogpost:123');
+        $deployment = $manager->buildNow();
+        self::assertNotNull($deployment);
+        self::assertSame((int) $deployment->ID, (int) DeploymentRequest::get()->byID($pending->ID)->DeploymentID);
+        self::assertSame('Pending', DeploymentRequest::get()->byID($future->ID)->State);
+        self::assertSame(1, Deployment::get()->count());
+    }
+
     public function testUnknownRetryRequiresConfirmation(): void
     {
         $original = Deployment::create([
@@ -79,9 +164,12 @@ class DeploymentManagerTest extends SapphireTest
 
 class TestBuildProvider implements BuildProviderInterface
 {
+    public bool $supportsOperations = true;
+    public int $remoteOperations = 0;
+
     public function getCapabilities(): BuildCapabilities
     {
-        return new BuildCapabilities(true, true);
+        return new BuildCapabilities($this->supportsOperations, $this->supportsOperations);
     }
 
     public function queueBuild(BuildRequest $request): BuildResult
@@ -91,11 +179,13 @@ class TestBuildProvider implements BuildProviderInterface
 
     public function getStatus(string $externalId): BuildResult
     {
+        $this->remoteOperations++;
         return new BuildResult(BuildStatus::Succeeded, $externalId);
     }
 
     public function cancelBuild(string $externalId): BuildResult
     {
+        $this->remoteOperations++;
         return new BuildResult(BuildStatus::Cancelled, $externalId);
     }
 }
