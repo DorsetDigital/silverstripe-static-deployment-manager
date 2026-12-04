@@ -16,6 +16,9 @@ class DeploymentRequest extends DataObject
         'EligibleAt' => 'Int',
         'Scheduled' => 'Boolean',
         'SourceKey' => 'Varchar(191)',
+        'TriggerType' => 'Varchar(32)',
+        'SourceDescription' => 'Varchar(255)',
+        'RequesterName' => 'Varchar(255)',
         'State' => "Enum('Pending,Claimed,Cancelled','Pending')",
     ];
     private static array $has_one = [
@@ -29,6 +32,16 @@ class DeploymentRequest extends DataObject
     public function getEligibleAtDisplay(): string
     {
         return date('Y-m-d H:i:s T', (int) $this->EligibleAt);
+    }
+
+    public function getTriggerDisplay(): string
+    {
+        return $this->TriggerType ?: 'Not recorded';
+    }
+
+    public function getRequesterDisplay(): string
+    {
+        return $this->RequesterName ?: ($this->RequestedByID ? ($this->RequestedBy()->getName() ?: 'Deleted user') : 'Not recorded');
     }
 
     private static string $default_sort = 'EligibleAt ASC, ID ASC';
