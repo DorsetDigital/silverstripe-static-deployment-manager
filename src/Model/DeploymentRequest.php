@@ -34,6 +34,27 @@ class DeploymentRequest extends DataObject
         return date('Y-m-d H:i:s T', (int) $this->EligibleAt);
     }
 
+    public function getBuildDue(): string
+    {
+        $due = (int) $this->EligibleAt;
+        if (!$this->Scheduled) {
+            $window = (int) \DorsetDigital\StaticDeployment\Service\DeploymentManager::config()->get('consolidation_window');
+            $group = self::get()->filter([
+                'State' => 'Pending',
+                'Target' => $this->Target,
+                'Provider' => $this->Provider,
+            ]);
+            $ordinary = $group->filter('Scheduled', false)->sort('EligibleAt', 'ASC')->first();
+            $scheduled = $group->filter('Scheduled', true)->sort('EligibleAt', 'ASC')->first();
+            $due = (int) ($ordinary ? $ordinary->EligibleAt : $this->EligibleAt) + $window;
+            if ($scheduled) {
+                $due = min($due, (int) $scheduled->EligibleAt);
+            }
+            $due = max((int) $this->EligibleAt, $due);
+        }
+        return date('Y-m-d H:i:s T', $due);
+    }
+
     public function getTriggerDisplay(): string
     {
         return $this->TriggerType ?: 'Not recorded';
