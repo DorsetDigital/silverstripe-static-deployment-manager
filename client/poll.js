@@ -20,14 +20,20 @@
             const form = $(current).closest('form');
             for (const [key, name] of [['pending', 'PendingRequests'], ['history', 'DeploymentHistory']]) {
                 if (!previous || previous[key] !== state[key]) {
-                    const grid = form.find('.ss-gridfield').filter(function () {
+                    const grid = form.find('.grid-field').filter(function () {
                         return this.id.endsWith('_' + name);
                     });
-                    if (grid.length && typeof grid.reload === 'function') {
-                        await new Promise((resolve) => {
-                            grid.reload({}, resolve);
-                        });
+                    const nativeGrid = grid.entwine('ss');
+                    if (!grid.length || typeof nativeGrid.reload !== 'function') {
+                        throw new Error('Deployment GridField unavailable');
                     }
+                    await new Promise((resolve, reject) => {
+                        nativeGrid.reload({
+                            data: [{ triggerChange: false }],
+                            timeout: 15000,
+                            error: reject
+                        }, resolve);
+                    });
                 }
             }
             previous = state;
