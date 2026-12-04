@@ -151,6 +151,36 @@ class DeploymentManager
         return DB::affected_rows() === 1;
     }
 
+    public function retryDeployment(int $id, bool $confirmUnknown = false): DeploymentRequest
+    {
+        return $this->withQueueLock(function () use ($id, $confirmUnknown): DeploymentRequest {
+            $original = Deployment::get()->byID($id);
+            if (!$original || !in_array($original->Status, ['Failed', 'Cancelled', 'Unknown'], true)) {
+                throw new \LogicException('Deployment is not eligible for retry');
+            }
+            if ($original->Status === 'Unknown' && !$confirmUnknown) {
+                throw new \LogicException('Retry requires confirmation of possible duplicate build');
+            }
+            $this->provider($original->Provider);
+            $pending = DeploymentRequest::get()->filter([
+                'RetryOfID' => $id, 'State' => 'Pending',
+            ])->first();
+            if ($pending) {
+                return $pending;
+            }
+            $request = DeploymentRequest::create([
+                'Target' => $original->Target,
+                'Provider' => $original->Provider,
+                'EligibleAt' => time(),
+                'Scheduled' => false,
+                'RetryOfID' => $id,
+                'RequestedByID' => Security::getCurrentUser()?->ID ?? 0,
+            ]);
+            $request->write();
+            return $request;
+        });
+    }
+
     public function buildNow(): ?Deployment
     {
         $request = $this->deploy();
