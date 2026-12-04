@@ -83,13 +83,14 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
         );
         $pending->getConfig()->getComponentByType(\SilverStripe\Forms\GridField\GridFieldDataColumns::class)
             ->setDisplayFields([
-                'EligibleAtDisplay' => 'Scheduled for',
+                'Created' => 'Requested at',
+                'BuildDue' => 'Build due',
                 'TriggerDisplay' => 'Trigger',
                 'RequesterDisplay' => 'Requested by',
             ]);
         $history = GridField::create(
             'DeploymentHistory',
-            'Deployment history',
+            'Deployments',
             Deployment::get(),
             GridFieldConfig_Base::create()
         );
