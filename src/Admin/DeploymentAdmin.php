@@ -110,7 +110,7 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
                     'Dispatching', 'Accepted', 'Running' => 'info',
                     default => 'secondary',
                 };
-                return '<span class="badge bg-' . $colour . '">' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</span>';
+                return '<span class="badge bg-' . $colour . ' ' . ($colour === 'success' || $colour === 'danger' ? 'text-white' : '') . '">' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</span>';
             }]);
         $pending->getConfig()->removeComponentsByType(GridFieldFilterHeader::class);
         $history->getConfig()->removeComponentsByType(GridFieldFilterHeader::class);
