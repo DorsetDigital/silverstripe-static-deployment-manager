@@ -74,11 +74,11 @@ class DeploymentManager
     private function validateSourceKey(string $sourceKey): void
     {
         if (trim($sourceKey) === '' || strlen($sourceKey) > 191 || trim($sourceKey) !== $sourceKey) {
-            throw new \\InvalidArgumentException('Source key must be non-empty, trimmed and at most 191 bytes');
+            throw new \InvalidArgumentException('Source key must be non-empty, trimmed and at most 191 bytes');
         }
     }
 
-    private function pendingSource(string $sourceKey, string $provider): \\SilverStripe\\ORM\\DataList
+    private function pendingSource(string $sourceKey, string $provider): \SilverStripe\ORM\DataList
     {
         return DeploymentRequest::get()->filter([
             'Target' => self::config()->get('target'),
@@ -93,7 +93,7 @@ class DeploymentManager
     {
         $lock = $this->queueLockName();
         if ((int) DB::prepared_query('SELECT GET_LOCK(?, 10)', [$lock])->value() !== 1) {
-            throw new \\RuntimeException('Could not acquire deployment queue lock');
+            throw new \RuntimeException('Could not acquire deployment queue lock');
         }
         try {
             return $callback();
