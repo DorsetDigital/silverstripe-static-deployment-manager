@@ -25,5 +25,24 @@ class Deployment extends DataObject
     private static array $indexes = [
         'IdempotencyKey' => ['type' => 'unique', 'columns' => ['IdempotencyKey']],
     ];
+    public function getTriggerDisplay(): string
+    {
+        $types = array_unique($this->Requests()->column('TriggerType'));
+        $types = array_map(static fn ($type) => $type ?: 'Not recorded', $types);
+        return count($types) > 1
+            ? 'Multiple (' . $this->Requests()->count() . ' requests)'
+            : ($types[0] ?? 'Not recorded');
+    }
+
+    public function getRequesterDisplay(): string
+    {
+        $names = [];
+        foreach ($this->Requests() as $request) {
+            $names[] = $request->getRequesterDisplay();
+        }
+        $names = array_values(array_unique($names));
+        return count($names) > 1 ? 'Multiple' : ($names[0] ?? 'Not recorded');
+    }
+
     private static string $default_sort = 'ID DESC';
 }
