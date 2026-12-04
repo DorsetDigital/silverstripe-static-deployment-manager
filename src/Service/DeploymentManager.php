@@ -35,14 +35,75 @@ class DeploymentManager
         return $provider;
     }
 
-    public function deploy(string $sourceKey = ''): DeploymentRequest
+    public function deploy(): DeploymentRequest
     {
-        return $this->enqueue(time(), false, $sourceKey);
+        return $this->enqueue(time(), false, '');
     }
 
-    public function schedule(DateTimeInterface $when, string $sourceKey = ''): DeploymentRequest
+    public function schedule(DateTimeInterface $when, string $sourceKey): DeploymentRequest
     {
-        return $this->enqueue($when->getTimestamp(), true, $sourceKey);
+        $this->validateSourceKey($sourceKey);
+        $provider = (string) self::config()->get('provider');
+        $this->provider($provider);
+        return $this->withQueueLock(function () use ($when, $sourceKey, $provider): DeploymentRequest {
+            $existing = $this->pendingSource($sourceKey, $provider)->first();
+            if ($existing) {
+                if ((int) $existing->EligibleAt !== $when->getTimestamp()) {
+                    $existing->EligibleAt = $when->getTimestamp();
+                    $existing->write();
+                }
+                return $existing;
+            }
+            return $this->enqueue($when->getTimestamp(), true, $sourceKey);
+        });
+    }
+
+    public function cancelBySource(string $sourceKey): bool
+    {
+        $this->validateSourceKey($sourceKey);
+        return $this->withQueueLock(function () use ($sourceKey): bool {
+            $cancelled = false;
+            foreach ($this->pendingSource($sourceKey, (string) self::config()->get('provider')) as $request) {
+                $cancelled = $this->cancelRequestUnlocked((int) $request->ID) || $cancelled;
+            }
+            return $cancelled;
+        });
+    }
+
+    private function validateSourceKey(string $sourceKey): void
+    {
+        if (trim($sourceKey) === '' || strlen($sourceKey) > 191 || trim($sourceKey) !== $sourceKey) {
+            throw new \\InvalidArgumentException('Source key must be non-empty, trimmed and at most 191 bytes');
+        }
+    }
+
+    private function pendingSource(string $sourceKey, string $provider): \\SilverStripe\\ORM\\DataList
+    {
+        return DeploymentRequest::get()->filter([
+            'Target' => self::config()->get('target'),
+            'Provider' => $provider,
+            'SourceKey' => $sourceKey,
+            'Scheduled' => true,
+            'State' => 'Pending',
+        ]);
+    }
+
+    private function withQueueLock(callable $callback): mixed
+    {
+        $lock = $this->queueLockName();
+        if ((int) DB::prepared_query('SELECT GET_LOCK(?, 10)', [$lock])->value() !== 1) {
+            throw new \\RuntimeException('Could not acquire deployment queue lock');
+        }
+        try {
+            return $callback();
+        } finally {
+            DB::prepared_query('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
+    }
+
+    private function queueLockName(): string
+    {
+        return 'sdm:' . substr(hash('sha256', (string) DB::get_conn()->getSelectedDatabase()), 0, 59);
     }
 
     private function enqueue(int $when, bool $scheduled, string $sourceKey): DeploymentRequest
@@ -63,6 +124,11 @@ class DeploymentManager
 
     public function cancelRequest(int $id): bool
     {
+        return $this->withQueueLock(fn(): bool => $this->cancelRequestUnlocked($id));
+    }
+
+    private function cancelRequestUnlocked(int $id): bool
+    {
         DB::prepared_query(
             "UPDATE \"StaticDeploymentRequest\" SET \"State\" = 'Cancelled' WHERE \"ID\" = ? AND \"State\" = 'Pending'",
             [$id]
@@ -72,8 +138,13 @@ class DeploymentManager
 
     public function reschedule(int $id, DateTimeInterface $when): bool
     {
+        return $this->withQueueLock(fn(): bool => $this->rescheduleUnlocked($id, $when));
+    }
+
+    private function rescheduleUnlocked(int $id, DateTimeInterface $when): bool
+    {
         DB::prepared_query(
-            "UPDATE \"StaticDeploymentRequest\" SET \"EligibleAt\" = ?, \"Scheduled\" = 1 WHERE \"ID\" = ? AND \"State\" = 'Pending'",
+            "UPDATE \"StaticDeploymentRequest\" SET \"EligibleAt\" = ?, \"Scheduled\" = 1 WHERE \"ID\" = ? AND \"State\" = 'Pending' AND \"Scheduled\" = 1",
             [$when->getTimestamp(), $id]
         );
         return DB::affected_rows() === 1;
@@ -104,7 +175,7 @@ class DeploymentManager
         $now = time();
         $connection = DB::get_conn();
         // MySQL/MariaDB advisory lock serialises claims for this database.
-        $lock = 'sdm:' . substr(hash('sha256', $connection->getSelectedDatabase()), 0, 59);
+        $lock = $this->queueLockName();
         if ((int) DB::prepared_query('SELECT GET_LOCK(?, 10)', [$lock])->value() !== 1) {
             return null;
         }
