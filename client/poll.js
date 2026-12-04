@@ -56,6 +56,49 @@
             }
         });
     });
+    function chooseDate(callback) {
+        const dialog = document.createElement('dialog');
+        dialog.innerHTML = '<form method="dialog"><h3>Schedule deployment</h3><label>Choose date and time <input type="datetime-local" required></label><div class="mt-3"><button class="btn btn-secondary" value="cancel" formnovalidate>Cancel</button> <button class="btn btn-primary" value="schedule">Schedule</button></div></form>';
+        document.body.appendChild(dialog);
+        dialog.addEventListener('close', function () {
+            const value = dialog.querySelector('input').value;
+            if (dialog.returnValue === 'schedule' && value) callback(value);
+            dialog.remove();
+        });
+        dialog.showModal();
+    }
+    document.addEventListener('click', function (event) {
+        const button = event.target.closest('.deployment-row-action, .deployment-schedule');
+        if (!button) return;
+        const form = button.closest('form');
+        if (!form || !form.querySelector('.deployment-poll-marker')) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const action = button.dataset.action || 'doSchedule';
+        const set = (name, value) => { form.elements.namedItem(name).value = value; };
+        const submit = () => {
+            const target = form.querySelector('[name="action_' + action + '"]');
+            if (target) {
+                target.classList.remove('deployment-schedule');
+                target.click();
+                if (action === 'doSchedule') target.classList.add('deployment-schedule');
+            }
+        };
+        set('RequestID', '');
+        set('DeploymentID', '');
+        set('ConfirmUnknown', '');
+        set('ScheduledFor', '');
+        if (action === 'doCancelRequest' || action === 'doReschedule') set('RequestID', button.dataset.record);
+        if (action === 'doCancelDeployment' || action === 'doRetry') set('DeploymentID', button.dataset.record);
+        if (action === 'doRetry' && button.dataset.unknown === '1') {
+            if (!window.confirm('The previous submission may have succeeded. Retrying may duplicate a build. Continue?')) return;
+            set('ConfirmUnknown', '1');
+        }
+        if (action.startsWith('doCancel') && !window.confirm('Cancel this deployment?')) return;
+        if (action === 'doSchedule' || action === 'doReschedule') {
+            chooseDate(value => { set('ScheduledFor', value); submit(); });
+        } else submit();
+    }, true);
     document.addEventListener('visibilitychange', function () {
         clearTimeout(timer);
         if (!document.hidden) schedule(0);
