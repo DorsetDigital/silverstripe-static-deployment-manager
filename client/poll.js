@@ -90,7 +90,51 @@
             }
         });
     }
+    function confirmBuildNow(callback) {
+        const dialog = $('<div class="deployment-build-dialog"/>').appendTo('body');
+        dialog.append(
+            $('<p/>').text('This will submit a build request immediately, combining any pending deployments that are due.'),
+            $('<p/>').text('Deployments scheduled for a future date will remain in the pending queue.'),
+            $('<p/>').text('Combined requests will be removed from the pending list and the submitted build will appear in the deployment history.'),
+            $('<p/>').text('The build provider will determine when the build starts.')
+        );
+        let confirmed = false;
+        dialog.dialog({
+            title: 'Build website now?',
+            modal: true,
+            resizable: false,
+            width: Math.min(480, window.innerWidth - 32),
+            buttons: [
+                { text: 'Cancel', class: 'btn btn-outline-secondary', click: function () { dialog.dialog('close'); } },
+                { text: 'Build now', class: 'btn btn-primary', click: function () {
+                    confirmed = true;
+                    dialog.dialog('close');
+                } }
+            ],
+            close: function () {
+                dialog.dialog('destroy').remove();
+                if (confirmed) callback();
+            }
+        });
+    }
+    let confirmedBuildButton = null;
     document.addEventListener('click', function (event) {
+        const buildButton = event.target.closest('[name="action_doBuildNow"]');
+        if (buildButton && buildButton.closest('form')?.querySelector('.deployment-poll-marker')) {
+            if (confirmedBuildButton === buildButton) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            confirmBuildNow(() => {
+                if (!document.contains(buildButton)) return;
+                confirmedBuildButton = buildButton;
+                try {
+                    buildButton.click();
+                } finally {
+                    confirmedBuildButton = null;
+                }
+            });
+            return;
+        }
         const button = event.target.closest('.deployment-row-action, .deployment-schedule');
         if (!button) return;
         const form = button.closest('form');
