@@ -72,7 +72,7 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
 
     public function getEditForm($id = null, $fields = null): Form
     {
-        \\SilverStripe\\View\\Requirements::javascript('dorsetdigital/silverstripe-static-deployment-manager:client/poll.js');
+        \SilverStripe\View\Requirements::javascript('dorsetdigital/silverstripe-static-deployment-manager:client/poll.js');
         $configured = (string) DeploymentManager::config()->get('provider') !== '';
         $pending = GridField::create(
             'PendingRequests',
