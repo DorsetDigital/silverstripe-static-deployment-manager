@@ -20,6 +20,7 @@ class DeploymentManager
     use Configurable;
 
     private static int $consolidation_window = 300;
+    private static int $submission_timeout = 900;
     private static string $target = 'default';
     private static string $provider = '';
 
@@ -166,6 +167,79 @@ class DeploymentManager
             foreach (array_keys($targets) as $target) {
                 $this->dispatch((string) $target, (string) $provider);
             }
+        }
+    }
+
+    /**
+     * Interrupted submissions are ambiguous: do not submit again.
+     * The timeout must exceed the provider's maximum HTTP timeout.
+     */
+    public function recoverInterruptedSubmissions(): void
+    {
+        DB::prepared_query(
+            "UPDATE \"StaticDeployment\" SET \"Status\" = ?, \"Message\" = ? WHERE \"Status\" = ? AND \"SubmittedAt\" <= ?",
+            [BuildStatus::Unknown->value, 'Submission interrupted; check the build provider.',
+                BuildStatus::Dispatching->value, time() - max(1, (int) self::config()->get('submission_timeout'))]
+        );
+    }
+
+    public function refreshStatuses(): void
+    {
+        foreach (Deployment::get()->filter([
+            'Status' => ['Accepted', 'Queued', 'Running', 'Unknown'],
+            'ExternalID:not' => '',
+        ]) as $deployment) {
+            try {
+                $this->refreshStatus((int) $deployment->ID);
+            } catch (\Throwable $e) {
+                // A failing provider must not prevent other deployments being checked.
+                \SilverStripe\Core\Injector\Injector::inst()->get(\Psr\Log\LoggerInterface::class)
+                    ->warning('Deployment status refresh failed', ['deployment' => $deployment->ID]);
+            }
+        }
+    }
+
+    public function refreshStatus(int $id): bool
+    {
+        return $this->remoteOperation($id, false);
+    }
+
+    public function cancelDeployment(int $id): bool
+    {
+        return $this->remoteOperation($id, true);
+    }
+
+    private function remoteOperation(int $id, bool $cancel): bool
+    {
+        // Serialise remote operations per deployment, not across the queue.
+        $lock = 'sdr:' . substr(hash('sha256', $this->queueLockName() . ':' . $id), 0, 59);
+        if ((int) DB::prepared_query('SELECT GET_LOCK(?, 0)', [$lock])->value() !== 1) {
+            return false;
+        }
+        try {
+            $deployment = Deployment::get()->byID($id);
+            if (!$deployment || !$deployment->ExternalID ||
+                !in_array($deployment->Status, ['Accepted', 'Queued', 'Running', 'Unknown'], true)) {
+                return false;
+            }
+            $provider = $this->provider($deployment->Provider);
+            $capabilities = $provider->getCapabilities();
+            if ($cancel ? !$capabilities->cancellation : !$capabilities->statusUpdates) {
+                return false;
+            }
+            $result = $cancel
+                ? $provider->cancelBuild($deployment->ExternalID)
+                : $provider->getStatus($deployment->ExternalID);
+            if ($result->status === BuildStatus::Unsupported || $result->status === BuildStatus::Dispatching) {
+                return false;
+            }
+            $deployment->Status = $result->status->value;
+            $deployment->Message = $result->message;
+            $deployment->LastCheckedAt = time();
+            $deployment->write();
+            return true;
+        } finally {
+            DB::prepared_query('SELECT RELEASE_LOCK(?)', [$lock]);
         }
     }
 
