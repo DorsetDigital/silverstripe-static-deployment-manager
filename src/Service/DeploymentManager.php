@@ -36,26 +36,27 @@ class DeploymentManager
         return $provider;
     }
 
-    public function deploy(): DeploymentRequest
+    public function deploy(string $sourceDescription = ''): DeploymentRequest
     {
-        return $this->enqueue(time(), false, '');
+        return $this->enqueue(time(), false, '', 'Automatic', $sourceDescription);
     }
 
-    public function schedule(DateTimeInterface $when, string $sourceKey): DeploymentRequest
+    public function schedule(DateTimeInterface $when, string $sourceKey, string $sourceDescription = '', bool $manual = false): DeploymentRequest
     {
         $this->validateSourceKey($sourceKey);
         $provider = (string) self::config()->get('provider');
         $this->provider($provider);
-        return $this->withQueueLock(function () use ($when, $sourceKey, $provider): DeploymentRequest {
+        return $this->withQueueLock(function () use ($when, $sourceKey, $provider, $sourceDescription, $manual): DeploymentRequest {
             $existing = $this->pendingSource($sourceKey, $provider)->first();
             if ($existing) {
-                if ((int) $existing->EligibleAt !== $when->getTimestamp()) {
+                if ((int) $existing->EligibleAt !== $when->getTimestamp() || $existing->SourceDescription !== $sourceDescription) {
                     $existing->EligibleAt = $when->getTimestamp();
+                    $existing->SourceDescription = $sourceDescription;
                     $existing->write();
                 }
                 return $existing;
             }
-            return $this->enqueue($when->getTimestamp(), true, $sourceKey);
+            return $this->enqueue($when->getTimestamp(), true, $sourceKey, $manual ? 'Scheduled' : 'Automatic', $sourceDescription);
         });
     }
 
@@ -107,7 +108,12 @@ class DeploymentManager
         return 'sdm:' . substr(hash('sha256', (string) DB::get_conn()->getSelectedDatabase()), 0, 59);
     }
 
-    private function enqueue(int $when, bool $scheduled, string $sourceKey): DeploymentRequest
+    public function deployManually(): DeploymentRequest
+    {
+        return $this->enqueue(time(), false, '', 'Manual');
+    }
+
+    private function enqueue(int $when, bool $scheduled, string $sourceKey, string $trigger, string $sourceDescription = ''): DeploymentRequest
     {
         $provider = (string) self::config()->get('provider');
         $this->provider($provider);
@@ -117,6 +123,9 @@ class DeploymentManager
             'EligibleAt' => $when,
             'Scheduled' => $scheduled,
             'SourceKey' => $sourceKey,
+            'TriggerType' => $trigger,
+            'SourceDescription' => $sourceDescription,
+            'RequesterName' => Security::getCurrentUser()?->getName() ?? 'System',
             'RequestedByID' => Security::getCurrentUser()?->ID ?? 0,
         ]);
         $request->write();
@@ -174,6 +183,8 @@ class DeploymentManager
                 'EligibleAt' => time(),
                 'Scheduled' => false,
                 'RetryOfID' => $id,
+                'TriggerType' => 'Retry',
+                'RequesterName' => Security::getCurrentUser()?->getName() ?? 'System',
                 'RequestedByID' => Security::getCurrentUser()?->ID ?? 0,
             ]);
             $request->write();
@@ -183,7 +194,7 @@ class DeploymentManager
 
     public function buildNow(): ?Deployment
     {
-        $request = $this->deploy();
+        $request = $this->enqueue(time(), false, '', 'Immediate');
         return $this->dispatch($request->Target, $request->Provider, true);
     }
 
