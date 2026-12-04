@@ -15,7 +15,6 @@ use SilverStripe\Forms\Form;
 use SilverStripe\Forms\FormAction;
 use SilverStripe\Forms\GridField\GridField;
 use SilverStripe\Forms\GridField\GridFieldConfig_Base;
-use SilverStripe\Forms\HeaderField;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\Forms\DatetimeField;
 
@@ -103,7 +102,6 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
             ]);
         $formFields = FieldList::create(
             LiteralField::create('PollingMarker', '<span class="deployment-poll-marker" data-url="' . htmlspecialchars($this->Link('queueState'), ENT_QUOTES, 'UTF-8') . '"></span>'),
-            HeaderField::create('DeploymentHeading', 'Deployments'),
             LiteralField::create('DeploymentHelp', '<p>Deploy queues a build. Build now submits eligible requests immediately; the provider controls execution.</p>'),
             DatetimeField::create('ScheduledFor', 'Schedule for'),
             $pending,
@@ -130,9 +128,10 @@ class DeploymentAdmin extends LeftAndMain implements \SilverStripe\Security\Perm
             $actions->push(FormAction::create('doCancelDeployment', 'Cancel remote deployment'));
             $actions->push(FormAction::create('doRetry', 'Retry deployment'));
         }
-        $form = Form::create($this, 'EditForm', $formFields, $actions);
+        $form = Form::create($this, 'EditForm', $formFields, $actions)->setHTMLID('Form_EditForm');
         $form->addExtraClass('cms-edit-form center fill-height');
-        $form->setTemplate('SilverStripe\\Admin\\LeftAndMain_EditForm');
+        $form->setTemplate($this->getTemplatesWithSuffix('_EditForm'));
+        $form->setAttribute('data-pjax-fragment', 'CurrentForm');
         return $form;
     }
 
